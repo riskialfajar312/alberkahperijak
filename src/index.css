@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-emerald-deep: #0D3B2A;
+  --color-emerald-rich: #14533C;
+  --color-emerald-soft: #EBF3EE;
+  --color-gold-accent: #C59B38;
+  --color-gold-dark: #9B7420;
+  --color-gold-soft: #FBF5E6;
+  --color-paper-canvas: #FAF8F4;
+  --color-paper-surface: #FFFFFF;
+  --color-ink-primary: #17261F;
+  --color-ink-muted: #52635A;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-paper-canvas);
+    color: var(--color-ink-primary);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-serif);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.islamic-lattice-bg {
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23C59B38' stroke-width='0.6' stroke-opacity='0.14'%3E%3Cpath d='M30 5 L37 23 L55 30 L37 37 L30 55 L23 37 L5 30 L23 23 Z'/%3E%3Crect x='15' y='15' width='30' height='30' transform='rotate(45 30 30)'/%3E%3Ccircle cx='30' cy='30' r='6'/%3E%3C/g%3E%3C/svg%3E");
+}

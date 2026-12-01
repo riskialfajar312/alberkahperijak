@@ -1,11 +1,34 @@
-<div align="center">
+# Website Resmi Musholla Al Berkah
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Website resmi **Musholla Al Berkah** (Wilayah Tanah Grogot, Kabupaten Paser, Kalimantan Timur — WITA) sebagai pusat informasi ibadah, jadwal kegiatan, berita & pengumuman, galeri dokumentasi, informasi donasi, serta dilengkapi Dashboard Admin untuk pengelolaan konten.
 
-  <h1>Built with AI Studio</h2>
+## Fitur Utama
+- **Halaman Publik**: Beranda (Hero Banner + Jadwal Salat Berikutnya WITA), Profil & Sejarah Musholla, Visi & Misi, Struktur Pengurus, Jadwal Salat 5 Waktu & Agenda Kegiatan, Berita & Pengumuman (+ Halaman Detail Berita), Galeri Foto dengan Lightbox, Informasi Donasi & Pembangunan, serta Footer.
+- **Dashboard Admin**: Login dengan username & password (`scrypt` + token bertanda tangan), statistik ringkas, tambah/edit/hapus berita & pengumuman, upload/hapus foto galeri, ubah banner & seluruh gambar website, ubah judul halaman, kelola jadwal salat & kegiatan, serta export kode sumber `.zip` untuk GitHub.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Menjalankan Secara Lokal
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
+Buka browser ke `http://localhost:3000`.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Build Produksi
+```bash
+npm run build
+NODE_ENV=production npm start
+```
 
-</div>
+## Upload ke GitHub
+1. Ekstrak file `.zip` hasil unduhan dari Dashboard Admin.
+2. Inisialisasi repository Git:
+   ```bash
+   git init
+   git add .
+   git commit -m "Initial commit: Website Musholla Al Berkah"
+   git branch -M main
+   git remote add origin https://github.com/USERNAME/musholla-al-berkah.git
+   git push -u origin main
+   ```
+3. Jangan pernah mengunggah file `.env` atau `data/admin-auth.json` ke repository publik. Atur `ADMIN_USERNAME`, `ADMIN_PASSWORD`, dan `SESSION_SECRET` melalui Environment Variables / Secrets di layanan hosting Anda.

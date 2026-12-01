@@ -1,0 +1,8 @@
+{
+  "name": "Musholla Al Barkah",
+  "description": "Website Resmi Musholla Al Barkah — Pusat Informasi Ibadah, Jadwal Kegiatan, Berita, Galeri, dan Donasi Jamaah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
