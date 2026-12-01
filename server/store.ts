@@ -3,10 +3,56 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SiteData } from '../src/types.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const BUNDLED_SITE_DATA_FILE = path.resolve(process.cwd(), 'data', 'site-data.json');
+const DATA_DIR = IS_VERCEL
+  ? path.join('/tmp', 'musholla-al-berkah-data')
+  : path.resolve(process.cwd(), 'data');
 const SITE_DATA_FILE = path.join(DATA_DIR, 'site-data.json');
 const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+
+function getKvConfig(): { url: string; token: string } | null {
+  const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim();
+  const token = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (url && token) {
+    return { url: url.replace(/\/+$/, ''), token };
+  }
+  return null;
+}
+
+async function kvGet(key: string): Promise<string | null> {
+  const cfg = getKvConfig();
+  if (!cfg) return null;
+  try {
+    const res = await fetch(`${cfg.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { result?: string | null };
+    return typeof json.result === 'string' ? json.result : null;
+  } catch {
+    return null;
+  }
+}
+
+async function kvSet(key: string, value: string): Promise<boolean> {
+  const cfg = getKvConfig();
+  if (!cfg) return false;
+  try {
+    const res = await fetch(`${cfg.url}/set/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(value),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 const IN_MEMORY_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
@@ -281,6 +327,16 @@ export function getDefaultSiteData(): SiteData {
 export function loadSiteData(): SiteData {
   ensureDataDirs();
   if (!fs.existsSync(SITE_DATA_FILE)) {
+    if (IS_VERCEL && fs.existsSync(BUNDLED_SITE_DATA_FILE)) {
+      try {
+        const bundledRaw = fs.readFileSync(BUNDLED_SITE_DATA_FILE, 'utf8');
+        const bundledParsed = JSON.parse(bundledRaw) as SiteData;
+        fs.writeFileSync(SITE_DATA_FILE, JSON.stringify(bundledParsed, null, 2), 'utf8');
+        return bundledParsed;
+      } catch {
+        // fall through to default
+      }
+    }
     const initial = getDefaultSiteData();
     fs.writeFileSync(SITE_DATA_FILE, JSON.stringify(initial, null, 2), 'utf8');
     return initial;
@@ -332,6 +388,65 @@ export function saveSiteData(data: SiteData): void {
   fs.renameSync(tmpFile, SITE_DATA_FILE);
 }
 
+export async function loadSiteDataAsync(): Promise<SiteData> {
+  if (getKvConfig()) {
+    const remote = await kvGet('musholla:site-data');
+    if (remote) {
+      try {
+        return JSON.parse(remote) as SiteData;
+      } catch {
+        // fall through
+      }
+    }
+    const initial = loadSiteData();
+    await kvSet('musholla:site-data', JSON.stringify(initial));
+    return initial;
+  }
+  return loadSiteData();
+}
+
+export async function saveSiteDataAsync(data: SiteData): Promise<void> {
+  if (getKvConfig()) {
+    await kvSet('musholla:site-data', JSON.stringify(data));
+  }
+  saveSiteData(data);
+}
+
+export async function saveUploadAsync(filename: string, buffer: Buffer, mimeType: string): Promise<void> {
+  ensureDataDirs();
+  const targetPath = path.resolve(UPLOADS_DIR, filename);
+  if (targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+    fs.writeFileSync(targetPath, buffer);
+  }
+  if (getKvConfig()) {
+    await kvSet(
+      `musholla:upload:${filename}`,
+      JSON.stringify({ mimeType, data: buffer.toString('base64') })
+    );
+  }
+}
+
+export async function loadUploadAsync(
+  filename: string
+): Promise<{ buffer: Buffer; mimeType: string } | { filePath: string } | null> {
+  const resolvedPath = path.resolve(UPLOADS_DIR, filename);
+  if (resolvedPath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolvedPath)) {
+    return { filePath: resolvedPath };
+  }
+  if (getKvConfig()) {
+    const remote = await kvGet(`musholla:upload:${filename}`);
+    if (remote) {
+      try {
+        const parsed = JSON.parse(remote) as { mimeType: string; data: string };
+        return { buffer: Buffer.from(parsed.data, 'base64'), mimeType: parsed.mimeType };
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 function getSessionSecret(): string {
   const envSecret = process.env.SESSION_SECRET?.trim();
   return envSecret && envSecret.length >= 16 ? envSecret : IN_MEMORY_SESSION_SECRET;
@@ -341,7 +456,20 @@ export function isEnvAdminConfigured(): boolean {
   return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
 }
 
-function loadClaimedAdmin(): StoredAdminCredential | null {
+async function loadClaimedAdminAsync(): Promise<StoredAdminCredential | null> {
+  if (getKvConfig()) {
+    const remote = await kvGet('musholla:admin-auth');
+    if (remote) {
+      try {
+        const parsed = JSON.parse(remote) as StoredAdminCredential;
+        if (parsed && parsed.username && parsed.salt && parsed.hash) {
+          return parsed;
+        }
+      } catch {
+        // fall through
+      }
+    }
+  }
   ensureDataDirs();
   if (!fs.existsSync(ADMIN_AUTH_FILE)) {
     return null;
@@ -358,17 +486,20 @@ function loadClaimedAdmin(): StoredAdminCredential | null {
   }
 }
 
-export function getAuthStatus(): { needsSetup: boolean; envConfigured: boolean } {
+export async function getAuthStatusAsync(): Promise<{ needsSetup: boolean; envConfigured: boolean }> {
   const envConfigured = isEnvAdminConfigured();
   if (envConfigured) {
     return { needsSetup: false, envConfigured: true };
   }
-  const claimed = loadClaimedAdmin();
+  const claimed = await loadClaimedAdminAsync();
   return { needsSetup: !claimed, envConfigured: false };
 }
 
-export function claimInitialAdmin(username: string, password: string): { ok: boolean; error?: string } {
-  if (isEnvAdminConfigured() || loadClaimedAdmin()) {
+export async function claimInitialAdminAsync(
+  username: string,
+  password: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (isEnvAdminConfigured() || (await loadClaimedAdminAsync())) {
     return { ok: false, error: 'Akun admin sudah diaktivasi.' };
   }
   const cleanUsername = username.trim();
@@ -389,10 +520,18 @@ export function claimInitialAdmin(username: string, password: string): { ok: boo
     createdAt: new Date().toISOString(),
   };
 
+  if (getKvConfig()) {
+    const saved = await kvSet('musholla:admin-auth', JSON.stringify(record));
+    if (!saved) {
+      return { ok: false, error: 'Gagal menyimpan akun admin ke penyimpanan.' };
+    }
+  }
+
   try {
     fs.writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(record, null, 2), { encoding: 'utf8', flag: 'wx' });
     return { ok: true };
   } catch {
+    if (getKvConfig()) return { ok: true };
     return { ok: false, error: 'Akun admin sudah diaktivasi.' };
   }
 }
@@ -406,7 +545,10 @@ function safeEqualString(a: string, b: string): boolean {
   return crypto.timingSafeEqual(aBuf, bBuf);
 }
 
-export function verifyAdminLogin(username: string, password: string): { ok: boolean; username?: string } {
+export async function verifyAdminLoginAsync(
+  username: string,
+  password: string
+): Promise<{ ok: boolean; username?: string }> {
   const cleanUsername = username.trim();
   if (!cleanUsername || !password) {
     return { ok: false };
@@ -421,7 +563,7 @@ export function verifyAdminLogin(username: string, password: string): { ok: bool
     return { ok: false };
   }
 
-  const stored = loadClaimedAdmin();
+  const stored = await loadClaimedAdminAsync();
   if (!stored) {
     return { ok: false };
   }
